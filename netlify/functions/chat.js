@@ -1,7 +1,12 @@
-exports.handler = async (event) => {
+ exports.handler = async (event) => {
+  const headers = {
+    "Content-Type": "application/json"
+  };
+
   if (event.httpMethod !== "POST") {
     return {
       statusCode: 405,
+      headers,
       body: JSON.stringify({ error: "Method not allowed" })
     };
   }
@@ -12,15 +17,17 @@ exports.handler = async (event) => {
     if (typeof message !== "string" || !message.trim()) {
       return {
         statusCode: 400,
+        headers,
         body: JSON.stringify({ error: "Message is required" })
       };
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = process.env.OPENROUTER_API_KEY;
 
     if (!apiKey) {
       return {
         statusCode: 500,
+        headers,
         body: JSON.stringify({ error: "AI setup is incomplete" })
       };
     }
@@ -34,19 +41,28 @@ exports.handler = async (event) => {
     const replyLanguage = languages[language] || "English";
 
     const response = await fetch(
-      "https://api.openai.com/v1/responses",
+      "https://openrouter.ai/api/v1/chat/completions",
       {
         method: "POST",
         headers: {
+          "Authorization": `Bearer ${apiKey}`,
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`
+          "HTTP-Referer": "https://jarvis-ai-uxxt.netlify.app",
+          "X-Title": "JARVIS AI"
         },
         body: JSON.stringify({
-          model: "gpt-6.2-sol",
-          instructions:
-            `You are JARVIS, a helpful personal AI assistant. Reply in ${replyLanguage}. Be clear, friendly, and concise.`,
-          input: message,
-          max_output_tokens: 500
+          model: "openrouter/free",
+          messages: [
+            {
+              role: "system",
+              content: `You are JARVIS, a helpful and age-appropriate personal assistant. Reply in ${replyLanguage}. Be clear and concise.`
+            },
+            {
+              role: "user",
+              content: message
+            }
+          ],
+          max_tokens: 500
         })
       }
     );
@@ -55,26 +71,34 @@ exports.handler = async (event) => {
 
     if (!response.ok) {
       return {
-        statusCode: response.status,
-        body: JSON.stringify({ error: "AI service request failed" })
+        statusCode: 502,
+        headers,
+        body: JSON.stringify({
+          error: "AI service request failed. Please try again."
+        })
       };
     }
 
-    const reply = (data.output || [])
-      .flatMap(item => item.content || [])
-      .filter(item => item.type === "output_text")
-      .map(item => item.text)
-      .join("\n");
+    const reply = data.choices?.[0]?.message?.content;
+
+    if (!reply) {
+      return {
+        statusCode: 502,
+        headers,
+        body: JSON.stringify({ error: "No AI reply received" })
+      };
+    }
 
     return {
       statusCode: 200,
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ reply })
     };
 
   } catch (error) {
     return {
       statusCode: 500,
+      headers,
       body: JSON.stringify({ error: "Something went wrong" })
     };
   }
